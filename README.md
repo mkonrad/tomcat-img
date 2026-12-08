@@ -32,9 +32,20 @@ only), including `tomcat.conf`, `keystore.pass`, `manager.pass`, `rpausepass`, a
 
 
 ## TLS Certificate
-A TLS certificiate is generated at build time. The certificate information is 
-generated based on the values defined in the tomcat.config file's `keystore` 
-section.
+A self-signed TLS certificate is generated on the container's **first start** (not build time) by `entrypoint.sh`. It is created as a **PKCS12** keystore (not JKS) because only PKCS12 can carry Subject Alternative Names (SANs).
+
+The certificate subject and SANs come from environment variables, not from the copied-in `tomcat.conf` (which now holds only the keystore password pointer and filename). Defaults match the historical `tomcat.conf` values so existing deployments are unaffected; override them in the container environment.
+
+| Environment variable | Purpose | Default |
+|---|---|---|
+| `TC_CERT_ORG` | Organization Name in the subject DN | `Avium Labs` |
+| `TC_CERT_LOCALITY` | Locality in the subject DN | `Washington` |
+| `TC_CERT_COUNTRY` | Country in the subject DN | `US` |
+| `TC_CERT_SANS` | Extra SAN entries, appended to the baseline | *(none)* |
+
+The **baseline SANs** are always `127.0.0.1`, `0.0.0.0`, and `{TC_HOSTNAME_FQDN}`. `TC_CERT_SANS` adds more, using colon-delimited, comma-separated entries, e.g. `"10.42.1.5,DNS:iiq.local"`. The keystore password (`keystore.pass`) is used for both the key and the integrity MAC.
+
+> **Note:** server.xml is only edited on first start, so changing certificate settings requires resetting `configured = false` in `tomcat.conf` and restarting the container.
 
 ## Ports
 

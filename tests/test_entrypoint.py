@@ -21,12 +21,27 @@ import name, not ``"__main__"``, so the guard is skipped.
 """
 
 import os
+import subprocess
 import shutil
 import stat
 import tempfile
+
+from cryptography import x509
+from cryptography.hazmat.backends import default_backend
+from cryptography.hazmat.primitives.serialization import pkcs12
 from importlib.util import spec_from_file_location, module_from_spec
 
-ENTRYPOINT_SRC = "/usr/local/bin/entrypoint.sh"
+ENTRYPOINT_SRC = os.environ.get(
+    "ENTRYPOINT_SRC",
+    "/usr/local/bin/entrypoint.sh",
+)
+if not os.path.isfile(ENTRYPOINT_SRC):
+    # Allow running the unit tests from the repo checkout, where
+    # entrypoint.sh lives alongside tests/.
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidate = os.path.join(os.path.dirname(here), "entrypoint.sh")
+    if os.path.isfile(candidate):
+        ENTRYPOINT_SRC = candidate
 
 _ENTRYPOINT_MODULE = None
 
@@ -105,3 +120,66 @@ def test_default_allow_never_allows_all():
     """The default allow list must never be the insecure 0.0.0.0/0."""
     os.environ.pop("TC_REMOTE_ADDR_ALLOW", None)
     assert "0.0.0.0/0" not in _load_entrypoint().build_remote_addr_allow()
+
+
+def test_parse_san_entries_strips_and_splits():
+    """Colon-delimited entries are split; quotes/whitespace are stripped; bare entries are IPs."""
+    assert _load_entrypoint().parse_san_entries(
+        'IP:1.2.3.4, "DNS:example.com"'
+    ) == [('IP', '1.2.3.4'), ('DNS', 'example.com')]
+    assert _load_entrypoint().parse_san_entries('') == []
+
+
+def test_build_cert_sans_baseline():
+    """The baseline always includes loopback + the service FQDN."""
+    sans = _load_entrypoint().build_cert_sans('ap1.aviumlabs.test')
+    assert sans == 'IP:127.0.0.1,IP:0.0.0.0,DNS:ap1.aviumlabs.test'
+
+
+def test_build_cert_sans_adds_operator_entries():
+    """TC_CERT_SANS entries are appended after the baseline."""
+    sans = _load_entrypoint().build_cert_sans(
+        'ap1.aviumlabs.test', 'DNS:iiq.local,IP:10.42.1.5'
+    )
+    assert sans == 'IP:127.0.0.1,IP:0.0.0.0,DNS:ap1.aviumlabs.test,DNS:iiq.local,IP:10.42.1.5'
+
+
+def test_build_cert_subject():
+    """The subject DN is built in /O=/L=/C= order."""
+    assert _load_entrypoint().build_cert_subject('Avium Labs', 'Washington', 'US') == \
+        '/O=Avium Labs/L=Washington/C=US'
+
+
+def test_generate_cert_and_keystore_writes_p12_with_sans():
+    """A PKCS12 keystore is written and the exported cert carries the requested SANs."""
+    os.environ["TC_CERT_SANS"] = "DNS:iiq.local"
+    work = tempfile.mkdtemp()   # temp dir for the intermediate key/cert (cleaned up)
+    out = tempfile.mkdtemp()    # where the deliverable PKCS12 is written
+    try:
+        keystore_path = os.path.join(out, 'tomcat.p12')
+        # san_string carries the full SAN list (baseline + operator entry).
+        _load_entrypoint().generate_cert_and_keystore(
+            keystore_path=keystore_path,
+            keystore_pass='keystore.pass',
+            validity=180,
+            san_string='IP:127.0.0.1,IP:0.0.0.0,DNS:ap1.aviumlabs.test,DNS:iiq.local',
+            subject='/O=Avium Labs/L=Washington/C=US',
+            fqdn='ap1.aviumlabs.test',
+            tmp_dir=work,
+        )
+        assert os.path.isfile(keystore_path), 'PKCS12 keystore was not created'
+        # The certificate inside the PKCS12 must carry the baseline + operator SANs.
+        with open(keystore_path, 'rb') as f:
+            _private, unprot, _extra = pkcs12.load_key_and_certificates(
+                f.read(), b'keystore.pass', default_backend()
+            )
+        assert unprot is not None, 'no certificate in the PKCS12'
+        # prot (MAC) is allowed; Tomcat loads the key with keystorePass.
+        san = unprot.extensions.get_extension_for_class(x509.SubjectAlternativeName)
+        ips = san.value.get_values_for_type(x509.IPAddress)
+        dns = san.value.get_values_for_type(x509.DNSName)
+        assert {str(i) for i in ips} >= {'127.0.0.1', '0.0.0.0'}, ips
+        assert {str(d) for d in dns} >= {'ap1.aviumlabs.test', 'iiq.local'}, dns
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(out, ignore_errors=True)

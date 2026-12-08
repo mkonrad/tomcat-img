@@ -19,8 +19,10 @@ import random
 import re
 import string
 import socket
+import shutil
 import subprocess
 import sys
+import tempfile
 
 
 def main():
@@ -44,6 +46,98 @@ def main():
     sys.exit()
 
 
+def parse_san_entries(san_string):
+    """Parse a comma-separated SAN string into a list of '(type, value)' tuples.
+
+    Entries are colon-delimited ('IP:1.2.3.4' or 'DNS:example.com'). Bare
+    entries without a colon are treated as IP addresses. Surrounding quotes and
+    whitespace are stripped.
+    """
+    entries = []
+    if not san_string:
+        return entries
+    for part in san_string.split(','):
+        part = part.strip()
+        if not part:
+            continue
+        part = part.strip().strip('"').strip("'")
+        if ':' in part:
+            etype, evalue = part.split(':', 1)
+            entries.append((etype.strip(), evalue.strip()))
+        else:
+            entries.append(('IP', part))
+    return entries
+
+
+def build_cert_sans(fqdn, extra=None):
+    """Build the full subjectAltName string for the certificate.
+
+    The baseline always includes loopback (IPv4 + IPv6) and the service FQDN so
+    modern TLS clients can validate the hostname/IP. 'extra' is an optional
+    operator-supplied SAN list (e.g. from 'TC_CERT_SANS') added on top.
+    """
+    entries = [('IP', '127.0.0.1'), ('IP', '0.0.0.0'), ('DNS', fqdn)]
+    if extra:
+        entries.extend(parse_san_entries(extra))
+    return ','.join(f'{etype}:{evalue}' for etype, evalue in entries)
+
+
+def build_cert_subject(org, locality, country):
+    """Build the certificate subject DN, e.g. '/O=Avium Labs/L=Washington/C=US'."""
+    return f'/O={org}/L={locality}/C={country}'
+
+
+def generate_cert_and_keystore(keystore_path, keystore_pass, validity, san_string,
+                               subject, fqdn, tmp_dir=None):
+    """Generate a self-signed EC certificate with SANs and export it as PKCS12.
+
+    PKCS12 (not JKS) is required because JKS cannot carry Subject Alternative
+    Names. The PKCS12 friendly name is set to ``fqdn`` so Tomcat's ``keyAlias``
+    can point at it. The private key and certificate are written to ``tmp_dir``
+    (auto-created when omitted) and removed afterwards.
+    """
+    if tmp_dir is None:
+        tmp_dir = tempfile.mkdtemp(prefix='tomcat-ks-')
+    key_path = os.path.join(tmp_dir, 'tomcat.key')
+    crt_path = os.path.join(tmp_dir, 'tomcat.crt')
+    try:
+        req = subprocess.Popen(
+            [
+                'openssl', 'req', '-x509', '-newkey', 'ec',
+                '-pkeyopt', 'ec_paramgen_curve:secp384r1',
+                '-keyout', key_path, '-out', crt_path,
+                '-days', str(validity), '-nodes',
+                '-subj', subject,
+                '-addext', f'subjectAltName={san_string}',
+            ],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        stdout, _ = req.communicate()
+        if req.returncode != 0:
+            print('Error generating certificate...')
+            print(stdout.decode())
+            sys.exit(1)
+
+        export = subprocess.Popen(
+            [
+                'openssl', 'pkcs12', '-export',
+                '-inkey', key_path, '-in', crt_path,
+                '-out', keystore_path,
+                '-name', fqdn,
+                '-passout', f'pass:{keystore_pass}',
+            ],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        stdout, _ = export.communicate()
+        if export.returncode != 0:
+            print('Error exporting keystore...')
+            print(stdout.decode())
+            sys.exit(1)
+        print(f'Java Keystore ({keystore_path}) created with Subject Alternative Names.')
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def configure_tomcat(tomcat_config: dict, keystore_config: dict):
     # Generate a random password for the keystore
     keystore_pass_path = os.path.join(os.environ['SECRETS_HOME'], keystore_config['keystore_pass'])
@@ -55,38 +149,30 @@ def configure_tomcat(tomcat_config: dict, keystore_config: dict):
         with open(keystore_pass_path, 'r') as f:
             keystore_pass = f.read().strip()
 
-    # Create a Java Keystore
-    org = keystore_config['org']
-    locality = keystore_config['locality']
-    country = keystore_config['country']
+    # Organization details come from the environment (deployment identity), not
+    # from the copied-in conf file. Defaults match the historical conf values.
+    org = os.environ.get('TC_CERT_ORG', keystore_config.get('org', 'Avium Labs'))
+    locality = os.environ.get('TC_CERT_LOCALITY', keystore_config.get('locality', 'Washington'))
+    country = os.environ.get('TC_CERT_COUNTRY', keystore_config.get('country', 'US'))
     validity = keystore_config['validity']
-    # Use the requested Host/FQDN if provided (e.g. the Kubernetes Service FQDN),
-    # otherwise fall back to the container's fully-qualified DNS name.
+    keystore_filename = keystore_config['keystore']
+
+    # Subject Alternative Names: baseline loopback + FQDN, plus any operator
+    # supplied entries (e.g. TC_CERT_SANS) so modern TLS clients can validate.
     fqdn = os.environ.get('TC_HOSTNAME_FQDN', socket.getfqdn())
-    d_name = f"CN={fqdn},L={locality},O={org},C={country}"
-    keystore_path = os.path.join(os.environ['CATALINA_BASE'], 'conf', keystore_config['keystore'])
+    san_string = build_cert_sans(fqdn, os.environ.get('TC_CERT_SANS'))
+
+    keystore_path = os.path.join(os.environ['CATALINA_BASE'], 'conf', keystore_filename)
     if not os.path.isfile(keystore_path):
-        ks_out = subprocess.Popen(["/usr/bin/keytool",
-                                   "-genkeypair",
-                                   "-keyalg", "EC",
-                                   "-groupname", "secp384r1",
-                                   "-alias", fqdn,
-                                   "-dname", d_name,
-                                   "-validity", validity,
-                                   "-keystore", keystore_path,
-                                   "-storepass", keystore_pass], 
-                                  stdout=subprocess.PIPE,
-                                  stderr=subprocess.STDOUT)
-
-        stdout, stderr = ks_out.communicate()
-
-        if stderr:
-            print("Error creating Java Keystore...")
-            print(stderr.decode())
-            sys.exit(1)
-        else:
-            print("Java Keystore created.")
-
+        subject = build_cert_subject(org, locality, country)
+        generate_cert_and_keystore(
+            keystore_path=keystore_path,
+            keystore_pass=keystore_pass,
+            validity=validity,
+            san_string=san_string,
+            subject=subject,
+            fqdn=fqdn,
+        )
     else:
         print("Keystore already exists, skipping creation.")
 
@@ -117,6 +203,7 @@ def configure_server_xml(keystore_path: str, keystore_pass: str, fqdn: str):
         f"\n\n    <Connector port=\"{tls_port}\" maxThreads=\"200\" scheme=\"https\""
         f"\n\t       secure=\"true\" SSLEnabled=\"true\" keystoreFile=\"{keystore_path}\""
         f"\n\t       keystorePass=\"{keystore_pass}\" keyAlias=\"{fqdn}\""
+        f"\n\t       keystoreType=\"PKCS12\""
         f"\n\t       sslEnabledProtocols=\"TLSv1.3\" clientAuth=\"false\""
         f"\n\t       sslProtocol=\"TLS\""
         f"\n\t       URIEncoding=\"UTF-8\""

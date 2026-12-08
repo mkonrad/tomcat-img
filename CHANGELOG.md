@@ -1,5 +1,8 @@
 # CHANGELOG
 
+**2026-12-08**
+Generate the TLS certificate with a **Subject Alternative Name (SAN)** so modern TLS clients can validate the hostname/IP. The keystore is now **PKCS12** (not JKS) because only PKCS12 carries SANs, and `server.xml` sets `keystoreType="PKCS12"`. The certificate subject (`TC_CERT_ORG`/`TC_CERT_LOCALITY`/`TC_CERT_COUNTRY`) and extra SANs (`TC_CERT_SANS`) now come from the container environment instead of the copied-in `tomcat.conf` `keystore` section (which now holds only the password pointer and filename). Baseline SANs are `127.0.0.1`, `0.0.0.0`, and `{TC_HOSTNAME_FQDN}`. Defaults match the historical conf values, so existing deployments are unaffected.
+
 **2026-11-25**
 Add `REMOTE_ADDR_ALLOW` environment variable to widen the Tomcat Manager `RemoteAddrValve`
 allow list for cross-host access. Defaults to the loopback-only list (same as before),
