@@ -150,6 +150,22 @@ def test_build_cert_subject():
         '/O=Avium Labs/L=Washington/C=US'
 
 
+def test_resolve_validity_prefers_env():
+    """TC_CERT_VALIDITY wins over the conf value."""
+    os.environ['TC_CERT_VALIDITY'] = '90'
+    try:
+        assert _load_entrypoint().resolve_validity({'validity': 180}) == 90
+    finally:
+        os.environ.pop('TC_CERT_VALIDITY', None)
+
+
+def test_resolve_validity_falls_back_to_conf_and_default():
+    """With no env var, the conf value, then 180, is used."""
+    os.environ.pop('TC_CERT_VALIDITY', None)
+    assert _load_entrypoint().resolve_validity({'validity': 180}) == 180
+    assert _load_entrypoint().resolve_validity({}) == 180
+
+
 def test_generate_cert_and_keystore_writes_p12_with_sans():
     """A PKCS12 keystore is written and the exported cert carries the requested SANs."""
     os.environ["TC_CERT_SANS"] = "DNS:iiq.local"

@@ -87,6 +87,12 @@ def build_cert_subject(org, locality, country):
     return f'/O={org}/L={locality}/C={country}'
 
 
+def resolve_validity(keystore_config: dict) -> int:
+    """Certificate validity in days. The environment (TC_CERT_VALIDITY) wins;
+    otherwise the conf value, then the historical default of 180."""
+    return int(os.environ.get('TC_CERT_VALIDITY', keystore_config.get('validity', '180')))
+
+
 def generate_cert_and_keystore(keystore_path, keystore_pass, validity, san_string,
                                subject, fqdn, tmp_dir=None):
     """Generate a self-signed EC certificate with SANs and export it as PKCS12.
@@ -154,7 +160,7 @@ def configure_tomcat(tomcat_config: dict, keystore_config: dict):
     org = os.environ.get('TC_CERT_ORG', keystore_config.get('org', 'Avium Labs'))
     locality = os.environ.get('TC_CERT_LOCALITY', keystore_config.get('locality', 'Washington'))
     country = os.environ.get('TC_CERT_COUNTRY', keystore_config.get('country', 'US'))
-    validity = keystore_config['validity']
+    validity = resolve_validity(keystore_config)
     keystore_filename = keystore_config['keystore']
 
     # Subject Alternative Names: baseline loopback + FQDN, plus any operator
