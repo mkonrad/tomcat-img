@@ -35,15 +35,15 @@ RUN apk add --no-cache \
     jsvc \
     curl
 
-ENV TOMCAT_VERSION="9.0.123" \
-    TOMCAT_NATIVE_VERSION="2.0.16" 
+ENV TOMCAT_VERSION="9.0.125" \
+    TOMCAT_NATIVE_VERSION="2.0.17" 
 	#COMMONS_DAEMON_VERSION="1.5.1"
 
 RUN set -xe \
     && TOMCAT_DOWNLOAD_URL="https://archive.apache.org/dist/tomcat/tomcat-9/v${TOMCAT_VERSION}/bin/apache-tomcat-${TOMCAT_VERSION}.tar.gz" \
-    && TOMCAT_DOWNLOAD_SHA512="64b1130e719399c0a409e6996081433b16af8d9c89266c7aaa9849af70a1815feca91e13896f5ccc41451dc5759716d1c84882682de955822c30509de102f290" \
+    && TOMCAT_DOWNLOAD_SHA512="8ade0e83353f9b96ba3780c03c74f3f077b09602e3c3a2071f8e64214a55434a4374e6457443a9a84d8d8427fa184cd956383c7003aae0562839d7994e785f31" \
     && TOMCAT_NATIVE_DOWNLOAD_URL="https://archive.apache.org/dist/tomcat/tomcat-connectors/native/${TOMCAT_NATIVE_VERSION}/source/tomcat-native-${TOMCAT_NATIVE_VERSION}-src.tar.gz" \
-    && TOMCAT_NATIVE_DOWNLOAD_SHA512="a38713bfd18a0e6cab9cfb8cacb694fecb6790c13ff495a56ca804f8c9fe2e521356e4eeeef1e2c9967a5f36618779dc321adf65a069676290cf493d6222fbb9" \
+    && TOMCAT_NATIVE_DOWNLOAD_SHA512="7a9afa05a0d203d6db0f931666d951b79fc1f1706cec078571ee9c75e30ceb68f595c0db389a19ca8e09cc1318916198834df94792465698b5aa8bef8277dc91" \
     && COMMONS_DAEMON_DOWNLOAD_URL="https://github.com/apache/commons-daemon/archive/refs/tags/commons-daemon-${COMMONS_DAEMON_VERSION}.tar.gz" \
     && apk add --no-cache --virtual .fetch-deps \
            curl \

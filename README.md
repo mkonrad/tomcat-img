@@ -32,9 +32,14 @@ only), including `tomcat.conf`, `keystore.pass`, `manager.pass`, `rpausepass`, a
 
 
 ## TLS Certificate
-A self-signed TLS certificate is generated on the container's **first start** (not build time) by `entrypoint.sh`. It is created as a **PKCS12** keystore (not JKS) because only PKCS12 can carry Subject Alternative Names (SANs).
+A self-signed TLS certificate is generated on the container's **first start** 
+(not build time) by `entrypoint.sh`. It is created as a **PKCS12** keystore 
+(not JKS) because only PKCS12 can carry Subject Alternative Names (SANs).
 
-The certificate subject and SANs come from environment variables, not from the copied-in `tomcat.conf` (which holds only the keystore password pointer, filename, and validity). Defaults match the historical `tomcat.conf` values so existing deployments are unaffected; override them in the container environment.
+The certificate subject and SANs come from environment variables, not from the 
+copied-in `tomcat.conf` (which holds only the keystore password pointer, 
+filename, and validity). Defaults match the historical `tomcat.conf` values so 
+existing deployments are unaffected; override them in the container environment.
 
 | Environment variable | Purpose | Default |
 |---|---|---|
@@ -44,9 +49,13 @@ The certificate subject and SANs come from environment variables, not from the c
 | `TC_CERT_SANS` | Extra SAN entries, appended to the baseline | *(none)* |
 | `TC_CERT_VALIDITY` | Certificate validity in days | `180` |
 
-The **baseline SANs** are always `127.0.0.1`, `0.0.0.0`, and `{TC_HOSTNAME_FQDN}`. `TC_CERT_SANS` adds more, using colon-delimited, comma-separated entries, e.g. `"10.42.1.5,DNS:iiq.local"`. The keystore password (`keystore.pass`) is used for both the key and the integrity MAC.
+The **baseline SANs** are always `127.0.0.1`, `0.0.0.0`, and `{TC_HOSTNAME_FQDN}`. 
+`TC_CERT_SANS` adds more, using colon-delimited, comma-separated entries, e.g. 
+`"10.42.1.5,DNS:iiq.local"`. The keystore password (`keystore.pass`) is used for 
+both the key and the integrity MAC.
 
-> **Note:** server.xml is only edited on first start, so changing certificate settings requires resetting `configured = false` in `tomcat.conf` and restarting the container.
+> **Note:** server.xml is only edited on first start, so changing certificate settings 
+> requires resetting `configured = false` in `tomcat.conf` and restarting the container.
 
 ## Ports
 
@@ -70,7 +79,7 @@ so the port must be greater than 1024 (ports below 1024 require root).
 
 **Build the image:**
 ```sh
-export TC_VERSION=9.0.123
+export TC_VERSION=9.0.125
 ```
 
 ```sh
@@ -149,25 +158,26 @@ jmxpass = jmxuser.pass
 
 
 [keystore]
-org = Avium Labs
-locality = Washington
-country = US
-keystore = tomcat.jks
+keystore = tomcat.p12
 keystore_pass = keystore.pass
-validity = 180
 ```
 
 **2. Edit `.env`**
 
-Set the ports, instance name, and virtual host. These values are loaded with
+Set the ports, instance name, virtual host, and certificate. These values are loaded with
 `docker run --env-file .env` and seed the container's environment:
 
 ```sh
-TC_NAME=ap1
-TC_NON_SECURE_PORT=8090
-TC_SECURE_PORT=8443
-TC_INSTANCE_NAME=tc1
-TC_HOSTNAME_FQDN=ap1.aviumlabs.test
+TC_NAME=
+TC_NON_SECURE_PORT=
+TC_SECURE_PORT=
+TC_INSTANCE_NAME=
+TC_HOSTNAME_FQDN=
+TC_CERT_ORG=
+TC_CERT_LOCALITY=
+TC_CERT_COUNTRY=
+TC_CERT_SANS=
+TC_CERT_VALIDITY=
 ```
 
 - `TC_NON_SECURE_PORT` / `TC_SECURE_PORT` must be greater than 1024 (the
