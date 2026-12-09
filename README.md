@@ -189,7 +189,7 @@ TC_CERT_VALIDITY=
 **3. Build**
 
 ```sh
-export TC_VERSION=9.0.123
+export TC_VERSION=9.0.125
 ```
 
 ```sh
@@ -291,7 +291,7 @@ spec:
     spec:
       containers:
         - name: tomcat
-          image: aviumlabs/tomcat:9.0.123-alpine
+          image: aviumlabs/tomcat:9.0.125-alpine
           env:
             - name: TC_INSTANCE_NAME
               value: "tc1"
