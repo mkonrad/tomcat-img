@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM alpine:3.24
+FROM alpine:3.25
 
 ENV INSTANCE_NAME="tc1"
 ENV BACKUP_HOME=/opt/backup
