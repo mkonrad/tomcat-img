@@ -76,10 +76,25 @@ so the port must be greater than 1024 (ports below 1024 require root).
 
 ## Default Image Build
 
+The default build is now multi-architecture, supporting amd64 and arm64 environments.
 
 **Build the image:**
 ```sh
 export TC_VERSION=9.0.125
+```
+
+**Multi-architecture Build**
+```sh
+docker buildx create --name multi --use
+```
+
+```sh
+docker buildx build \
+  --platform linux/amd64,linux/arm64 \
+  --pull \
+  --no-cache \
+  -t aviumlabs/tomcat:$TC_VERSION-alpine \
+  .
 ```
 
 ```sh
@@ -90,6 +105,7 @@ docker build --pull --no-cache -t aviumlabs/tomcat:$TC_VERSION-alpine .
 ```sh
 docker build --pull --no-cache -t aviumlabs/tomcat:$TC_VERSION-alpine --provenance=mode=max --sbom=true .
 ```
+
 
 ## Default Container Run
 
